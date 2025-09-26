@@ -1,0 +1,1032 @@
+wait(1)
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+
+local player = Players.LocalPlayer
+
+local REQUIRED_KEY = "breakbones"
+local SCRIPT_VERSION = "4.01"
+local SAVE_KEY = "SilentHub_SavedKey_" .. player.UserId
+local SAVE_TIMER_KEY = "SilentHub_KeyTimer_" .. player.UserId
+local SAVE_VERSION_KEY = "SilentHub_Version_" .. player.UserId
+
+local keyAttempts = 0
+local maxAttempts = 5
+local bannedUsers = {}
+local currentUsers = 95
+local discordMembers = 0
+local blockedUsers = {}
+
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local settings = {
+    autoFarm = false,
+    autoSpin = false,
+    spinSpeed = 75,
+    antiAFK = false,
+    jumpPower = 50,
+    walkSpeed = 16,
+    noClip = false,
+    flyHack = false,
+    makeInvisible = false,
+    fastFall = false
+}
+
+local connections = {}
+local currentTween = nil
+local noclipEnabled = false
+local speedLoop = nil
+local flyEnabled = false
+local flySpeed = 50
+local spinSpeed = 75
+local autoFarmRunning = false
+local flyBodyVelocity = nil
+local flyBodyAngularVelocity = nil
+local flyConnection = nil
+local keys = {}
+
+local function createNewLoadingScreen()
+    local blur = Instance.new("BlurEffect", Lighting)
+    blur.Size = 0
+    TweenService:Create(blur, TweenInfo.new(0.5), {Size = 24}):Play()
+
+    local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+    screenGui.Name = "StrikeXIntro"
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+
+    local frame = Instance.new("Frame", screenGui)
+    frame.Size = UDim2.new(1, 0, 1, 0)
+    frame.BackgroundTransparency = 1
+
+    local bg = Instance.new("Frame", frame)
+    bg.Size = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = Color3.fromRGB(40, 0, 60)
+    bg.BackgroundTransparency = 1
+    bg.ZIndex = 0
+    TweenService:Create(bg, TweenInfo.new(0.5), {BackgroundTransparency = 0.3}):Play()
+
+    local logo = Instance.new("ImageLabel", frame)
+    logo.Image = "rbxassetid://18793032501"
+    logo.Size = UDim2.new(0, 150, 0, 150)
+    logo.Position = UDim2.new(0.5, 0, 0.3, 0)
+    logo.AnchorPoint = Vector2.new(0.5, 0.5)
+    logo.BackgroundTransparency = 1
+    logo.ImageTransparency = 1
+    logo.Rotation = 0
+
+    TweenService:Create(
+        logo,
+        TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        {
+            ImageTransparency = 0,
+            Size = UDim2.new(0, 200, 0, 200),
+            Rotation = 15
+        }
+    ):Play()
+
+    task.delay(
+        0.5,
+        function()
+            TweenService:Create(
+                logo,
+                TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                {
+                    Size = UDim2.new(0, 150, 0, 150),
+                    Rotation = 0
+                }
+            ):Play()
+        end
+    )
+
+    local word = "Silent Hub"
+    local letters = {}
+
+    local function tweenOutAndDestroy()
+        for _, label in ipairs(letters) do
+            TweenService:Create(label, TweenInfo.new(0.3), {TextTransparency = 1, TextSize = 20}):Play()
+        end
+        TweenService:Create(bg, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()
+        TweenService:Create(blur, TweenInfo.new(0.5), {Size = 0}):Play()
+        TweenService:Create(logo, TweenInfo.new(0.5), {ImageTransparency = 1}):Play()
+        wait(0.6)
+        screenGui:Destroy()
+        blur:Destroy()
+    end
+
+    task.wait(1) 
+
+    for i = 1, #word do
+        local char = word:sub(i, i)
+
+        local label = Instance.new("TextLabel")
+        label.Text = char
+        label.Font = Enum.Font.GothamBlack
+        label.TextColor3 = Color3.new(1, 1, 1)
+        label.TextStrokeTransparency = 1
+        label.TextTransparency = 1
+        label.TextScaled = false
+        label.TextSize = 30
+        label.Size = UDim2.new(0, 60, 0, 60)
+        label.AnchorPoint = Vector2.new(0.5, 0.5)
+        label.Position = UDim2.new(0.5, (i - (#word / 2 + 0.5)) * 65, 0.6, 0)
+        label.BackgroundTransparency = 1
+        label.Parent = frame
+
+        local gradient = Instance.new("UIGradient")
+        gradient.Color =
+            ColorSequence.new(
+            {
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(180, 0, 255)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(100, 0, 180))
+            }
+        )
+        gradient.Rotation = 90
+        gradient.Parent = label
+
+        local tweenIn = TweenService:Create(label, TweenInfo.new(0.3), {TextTransparency = 0, TextSize = 60})
+        tweenIn:Play()
+
+        table.insert(letters, label)
+        wait(0.25)
+    end
+
+    wait(2.5)
+    tweenOutAndDestroy()
+    wait(1)
+end
+
+local function getUserCount()
+    spawn(function()
+        pcall(function()
+            currentUsers = math.random(90, 130)
+        end)
+    end)
+end
+
+local function getDiscordMembers()
+    spawn(function()
+        pcall(function()
+            discordMembers = math.random(1500, 3000)
+        end)
+    end)
+end
+
+local function isKeySaved()
+    if not (isfile and readfile and writefile) then return false end
+    local keyFile = SAVE_KEY .. ".txt"
+    local timerFile = SAVE_TIMER_KEY .. ".txt"
+    local versionFile = SAVE_VERSION_KEY .. ".txt"
+    if isfile(keyFile) and isfile(timerFile) and isfile(versionFile) then
+        local savedKey = readfile(keyFile)
+        local savedTimer = tonumber(readfile(timerFile)) or 0
+        local savedVersion = readfile(versionFile)
+        if savedKey == REQUIRED_KEY and tick() < savedTimer and savedVersion == SCRIPT_VERSION then
+            return true
+        else
+            if isfile(keyFile) then delfile(keyFile) end
+            if isfile(timerFile) then delfile(timerFile) end
+            if isfile(versionFile) then delfile(versionFile) end
+        end
+    end
+    return false
+end
+
+local function saveKey()
+    if not writefile then return end
+    local randomTime = math.random(45 * 60, 60 * 60)
+    local expireTime = tick() + randomTime
+    writefile(SAVE_KEY .. ".txt", REQUIRED_KEY)
+    writefile(SAVE_TIMER_KEY .. ".txt", tostring(expireTime))
+    writefile(SAVE_VERSION_KEY .. ".txt", SCRIPT_VERSION)
+end
+
+local function enableFly()
+    if flyEnabled or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
+    flyEnabled = true
+    
+    local humanoidRootPart = player.Character.HumanoidRootPart
+    local humanoid = player.Character:FindFirstChild("Humanoid")
+    
+    flyBodyVelocity = Instance.new("BodyVelocity")
+    flyBodyVelocity.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    flyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+    flyBodyVelocity.Parent = humanoidRootPart
+    
+    flyBodyAngularVelocity = Instance.new("BodyAngularVelocity")
+    flyBodyAngularVelocity.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+    flyBodyAngularVelocity.AngularVelocity = Vector3.new(0, 0, 0)
+    flyBodyAngularVelocity.Parent = humanoidRootPart
+    
+    UserInputService.InputBegan:Connect(function(input, processed)
+        if not processed then
+            keys[input.KeyCode] = true
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        keys[input.KeyCode] = false
+    end)
+    
+    flyConnection = RunService.Heartbeat:Connect(function()
+        if flyEnabled and player.Character and player.Character:FindFirstChild("HumanoidRootPart") and flyBodyVelocity then
+            local camera = workspace.CurrentCamera
+            local moveVector = Vector3.new(0, 0, 0)
+            
+            if keys[Enum.KeyCode.W] then
+                moveVector = moveVector + camera.CFrame.LookVector
+            end
+            if keys[Enum.KeyCode.S] then
+                moveVector = moveVector - camera.CFrame.LookVector
+            end
+            if keys[Enum.KeyCode.A] then
+                moveVector = moveVector - camera.CFrame.RightVector
+            end
+            if keys[Enum.KeyCode.D] then
+                moveVector = moveVector + camera.CFrame.RightVector
+            end
+            if keys[Enum.KeyCode.Space] then
+                moveVector = moveVector + Vector3.new(0, 1, 0)
+            end
+            if keys[Enum.KeyCode.LeftShift] then
+                moveVector = moveVector + Vector3.new(0, -1, 0)
+            end
+            
+            flyBodyVelocity.Velocity = moveVector.Unit * flySpeed
+            if moveVector.Magnitude == 0 then
+                flyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+            end
+        end
+    end)
+end
+
+local function disableFly()
+    if not flyEnabled then return end
+    flyEnabled = false
+    
+    if flyConnection then
+        flyConnection:Disconnect()
+        flyConnection = nil
+    end
+    
+    if flyBodyVelocity then
+        flyBodyVelocity:Destroy()
+        flyBodyVelocity = nil
+    end
+    
+    if flyBodyAngularVelocity then
+        flyBodyAngularVelocity:Destroy()
+        flyBodyAngularVelocity = nil
+    end
+    
+    keys = {}
+end
+
+local function enableNoClip()
+    if noclipEnabled then return end
+    noclipEnabled = true
+    connections.noclip = RunService.Stepped:Connect(function()
+        if player.Character then
+            for _, part in pairs(player.Character:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+end
+
+local function disableNoClip()
+    if not noclipEnabled then return end
+    noclipEnabled = false
+    if connections.noclip then
+        connections.noclip:Disconnect()
+        connections.noclip = nil
+    end
+    if player.Character then
+        for _, part in pairs(player.Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+local function startSpeedLoop()
+    if speedLoop then speedLoop:Disconnect() end
+    speedLoop = RunService.Heartbeat:Connect(function()
+        if player.Character then
+            local humanoid = player.Character:FindFirstChild("Humanoid")
+            if humanoid then
+                humanoid.WalkSpeed = settings.walkSpeed
+                humanoid.JumpHeight = settings.jumpPower
+            end
+        end
+    end)
+end
+
+local function autoFarm()
+    spawn(function()
+        autoFarmRunning = true
+        while settings.autoFarm and autoFarmRunning do
+            pcall(function()
+                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                    for _, platform in pairs(workspace:GetDescendants()) do
+                        if platform:IsA("Part") and (platform.Name:lower():find("platform") or platform.Name:lower():find("drop") or platform.Name:lower():find("launch")) then
+                            player.Character.HumanoidRootPart.CFrame = platform.CFrame + Vector3.new(0, 10, 0)
+                            wait(1)
+                            player.Character.HumanoidRootPart.CFrame = platform.CFrame + Vector3.new(0, -50, 0)
+                            break
+                        end
+                    end
+                    for _, remote in pairs(ReplicatedStorage:GetDescendants()) do
+                        if remote:IsA("RemoteEvent") then
+                            pcall(function()
+                                remote:FireServer("Break")
+                                remote:FireServer("Damage")
+                                remote:FireServer("Cash")
+                                remote:FireServer("Points")
+                                remote:FireServer(999999)
+                            end)
+                        end
+                    end
+                end
+            end)
+            wait(3)
+        end
+        autoFarmRunning = false
+    end)
+end
+
+local function autoSpin()
+    connections.autoSpin = RunService.Heartbeat:Connect(function()
+        if settings.autoSpin and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            pcall(function()
+                player.Character.HumanoidRootPart.RotVelocity = Vector3.new(0, spinSpeed, 0)
+            end)
+        end
+    end)
+end
+
+local function antiAFK()
+    connections.antiAFK = RunService.Heartbeat:Connect(function()
+        if settings.antiAFK then
+            pcall(function()
+                game:GetService("Players").LocalPlayer.Idled:Connect(function()
+                    game:GetService("VirtualUser"):Button2Down(Vector2.new(0,0),workspace.CurrentCamera.CFrame)
+                    wait(1)
+                    game:GetService("VirtualUser"):Button2Up(Vector2.new(0,0),workspace.CurrentCamera.CFrame)
+                end)
+                game:GetService("VirtualUser"):CaptureController()
+                game:GetService("VirtualUser"):ClickButton2(Vector2.new())
+            end)
+        end
+    end)
+end
+
+local function enableFastFall()
+    connections.fastFall = RunService.Heartbeat:Connect(function()
+        if settings.fastFall and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local humanoidRootPart = player.Character.HumanoidRootPart
+            if humanoidRootPart.Velocity.Y < -5 then
+                humanoidRootPart.Velocity = Vector3.new(humanoidRootPart.Velocity.X, humanoidRootPart.Velocity.Y * 2, humanoidRootPart.Velocity.Z)
+            end
+        end
+    end)
+end
+
+local function disableFastFall()
+    if connections.fastFall then
+        connections.fastFall:Disconnect()
+        connections.fastFall = nil
+    end
+end
+
+local function makeEveryoneInvisible()
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            for _, part in pairs(p.Character:GetChildren()) do
+                if part:IsA("BasePart") then
+                    part.Transparency = 1
+                elseif part:IsA("Accessory") then
+                    local handle = part:FindFirstChild("Handle")
+                    if handle then
+                        handle.Transparency = 1
+                    end
+                end
+            end
+            local head = p.Character:FindFirstChild("Head")
+            if head then
+                for _, obj in pairs(head:GetChildren()) do
+                    if obj:IsA("Decal") then
+                        obj.Transparency = 1
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function makeEveryoneVisible()
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            for _, part in pairs(p.Character:GetChildren()) do
+                if part:IsA("BasePart") then
+                    part.Transparency = 0
+                elseif part:IsA("Accessory") then
+                    local handle = part:FindFirstChild("Handle")
+                    if handle then
+                        handle.Transparency = 0
+                    end
+                end
+            end
+            local head = p.Character:FindFirstChild("Head")
+            if head then
+                for _, obj in pairs(head:GetChildren()) do
+                    if obj:IsA("Decal") then
+                        obj.Transparency = 0
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function blockUser(username)
+    table.insert(blockedUsers, username:lower())
+    local currentPlayers = {}
+    for _, p in pairs(Players:GetPlayers()) do
+        table.insert(currentPlayers, p.Name:lower())
+    end
+    for _, blockedUser in pairs(blockedUsers) do
+        if table.find(currentPlayers, blockedUser) then
+            local success, servers = pcall(function()
+                return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+            end)
+            if success and servers then
+                for _, server in pairs(servers.data) do
+                    if server.playing < server.maxPlayers and server.id ~= game.JobId then
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id)
+                        break
+                    end
+                end
+            end
+            break
+        end
+    end
+end
+
+local function playSuccessSound()
+    pcall(function()
+        local sound = Instance.new("Sound")
+        sound.SoundId = "rbxassetid://131961136"
+        sound.Volume = 0.5
+        sound.Parent = SoundService
+        sound:Play()
+        sound.Ended:Connect(function()
+            sound:Destroy()
+        end)
+    end)
+end
+
+local function createMainHub()
+    createNewLoadingScreen()
+    getUserCount()
+    getDiscordMembers()
+    local success, WindUI = pcall(function()
+        return loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua"))()
+    end)
+    if not success then
+        success, WindUI = pcall(function()
+            return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+        end)
+    end
+    if not success then 
+        StarterGui:SetCore("SendNotification", {
+            Title = "Silent Hub";
+            Text = "Failed to load UI library!";
+            Duration = 5;
+        })
+        return 
+    end
+
+    local Window = WindUI:CreateWindow({
+        Title = "Silent Hub - Break Your Bones",
+        Icon = "rbxassetid://18793032501",
+        Author = "Silent Team",
+        Folder = "SilentHub",
+        Size = isMobile and UDim2.fromOffset(480, 360) or UDim2.fromOffset(580, 460),
+        Transparent = true,
+        Theme = "Dark",
+        Resizable = true,
+        SideBarWidth = isMobile and 140 or 180,
+    })
+
+    local AutomationTab = Window:Tab({
+        Title = "Automation", 
+        Icon = "zap"
+    })
+    AutomationTab:Toggle({
+        Title = "Auto Farm",
+        Desc = "Automatically farms cash by breaking bones",
+        Default = false,
+        Callback = function(state)
+            settings.autoFarm = state
+            if state then
+                autoFarm()
+            else
+                autoFarmRunning = false
+            end
+        end
+    })
+    AutomationTab:Toggle({
+        Title = "Auto Spin",
+        Desc = "Automatically spins for better bone breaking",
+        Default = false,
+        Callback = function(state)
+            settings.autoSpin = state
+            if state then
+                autoSpin()
+            else
+                if connections.autoSpin then
+                    connections.autoSpin:Disconnect()
+                    connections.autoSpin = nil
+                end
+            end
+        end
+    })
+    AutomationTab:Slider({
+        Title = "Spin Speed",
+        Step = 1,
+        Value = {
+            Min = 75,
+            Max = 1000,
+            Default = 75,
+        },
+        Callback = function(value)
+            spinSpeed = value
+            settings.spinSpeed = value
+        end
+    })
+    AutomationTab:Toggle({
+        Title = "Anti AFK",
+        Desc = "Prevents getting kicked for being AFK",
+        Default = false,
+        Callback = function(state)
+            settings.antiAFK = state
+            if state then
+                antiAFK()
+            else
+                if connections.antiAFK then
+                    connections.antiAFK:Disconnect()
+                    connections.antiAFK = nil
+                end
+            end
+        end
+    })
+
+    local PlayerTab = Window:Tab({
+        Title = "Player", 
+        Icon = "user"
+    })
+    PlayerTab:Slider({
+        Title = "Walk Speed",
+        Step = 1,
+        Value = {
+            Min = 1,
+            Max = 100,
+            Default = 16,
+        },
+        Callback = function(value)
+            settings.walkSpeed = value
+            startSpeedLoop()
+        end
+    })
+    PlayerTab:Slider({
+        Title = "Jump Power",
+        Step = 1,
+        Value = {
+            Min = 1,
+            Max = 500,
+            Default = 50,
+        },
+        Callback = function(value)
+            settings.jumpPower = value
+            startSpeedLoop()
+        end
+    })
+    PlayerTab:Toggle({
+        Title = "Fly Hack",
+        Desc = "Fly around the map",
+        Default = false,
+        Callback = function(state)
+            settings.flyHack = state
+            if state then
+                enableFly()
+            else
+                disableFly()
+            end
+        end
+    })
+    PlayerTab:Toggle({
+        Title = "No Clip",
+        Desc = "Walk through walls",
+        Default = false,
+        Callback = function(state)
+            settings.noClip = state
+            if state then
+                enableNoClip()
+            else
+                disableNoClip()
+            end
+        end
+    })
+    PlayerTab:Toggle({
+        Title = "Fast Fall",
+        Desc = "Fall faster for quicker bone breaking",
+        Default = false,
+        Callback = function(state)
+            settings.fastFall = state
+            if state then
+                enableFastFall()
+            else
+                disableFastFall()
+            end
+        end
+    })
+
+    local MiscTab = Window:Tab({
+        Title = "Misc", 
+        Icon = "settings"
+    })
+    MiscTab:Toggle({
+        Title = "Make Everyone Invisible",
+        Desc = "Makes all other players invisible to you",
+        Default = false,
+        Callback = function(state)
+            settings.makeInvisible = state
+            if state then
+                makeEveryoneInvisible()
+                connections.invisible = RunService.Heartbeat:Connect(makeEveryoneInvisible)
+                connections.playerAdded = Players.PlayerAdded:Connect(function(newPlayer)
+                    newPlayer.CharacterAdded:Connect(function()
+                        wait(1)
+                        if settings.makeInvisible then
+                            makeEveryoneInvisible()
+                        end
+                    end)
+                end)
+            else
+                makeEveryoneVisible()
+                if connections.invisible then
+                    connections.invisible:Disconnect()
+                    connections.invisible = nil
+                end
+                if connections.playerAdded then
+                    connections.playerAdded:Disconnect()
+                    connections.playerAdded = nil
+                end
+            end
+        end
+    })
+    MiscTab:TextBox({
+        Title = "Block User",
+        Desc = "Enter username to block and switch servers",
+        Default = "Username",
+        Callback = function(username)
+            if username ~= "Username" and username ~= "" then
+                blockUser(username)
+            end
+        end
+    })
+    MiscTab:Button({
+        Title = "Rejoin Server",
+        Desc = "Rejoin current server",
+        Callback = function()
+            TeleportService:Teleport(game.PlaceId, player)
+        end
+    })
+    MiscTab:Button({
+        Title = "Server Hop",
+        Desc = "Join a different server",
+        Callback = function()
+            local success, servers = pcall(function()
+                return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+            end)
+            if success and servers then
+                for _, server in pairs(servers.data) do
+                    if server.playing < server.maxPlayers and server.id ~= game.JobId then
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id)
+                        break
+                    end
+                end
+            end
+        end
+    })
+    MiscTab:Label({
+        Title = "Current Users",
+        Desc = "Active Users: " .. currentUsers
+    })
+    MiscTab:Label({
+        Title = "Discord Members",
+        Desc = "Members: " .. discordMembers
+    })
+    MiscTab:Button({
+        Title = "Copy Discord",
+        Desc = "Copy Silent Hub Discord invite",
+        Callback = function()
+            if setclipboard then
+                setclipboard("https://discord.gg/TaCfFcSydN")
+                StarterGui:SetCore("SendNotification", {
+                    Title = "Silent Hub";
+                    Text = "Discord link copied!";
+                    Duration = 3;
+                })
+            end
+        end
+    })
+    MiscTab:Label({
+        Title = "Script Version",
+        Desc = "Version: " .. SCRIPT_VERSION
+    })
+    MiscTab:Label({
+        Title = "Player",
+        Desc = "Welcome: " .. player.Name
+    })
+
+    local CreditsTab = Window:Tab({
+        Title = "Credits", 
+        Icon = "user-check"
+    })
+    CreditsTab:Label({
+        Title = "Creator",
+        Desc = "Xyno: The creator of the script"
+    })
+
+    player.CharacterAdded:Connect(function()
+        wait(2)
+        if settings.walkSpeed ~= 16 then
+            startSpeedLoop()
+        end
+        if settings.makeInvisible then
+            wait(1)
+            makeEveryoneInvisible()
+        end
+        if settings.flyHack then
+            wait(1)
+            enableFly()
+        end
+    end)
+    
+    startSpeedLoop()
+end
+
+local function createKeySystem()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "SilentHubKeySystem"
+    screenGui.Parent = player.PlayerGui
+    screenGui.ResetOnSpawn = false
+    local blurEffect = Instance.new("BlurEffect")
+    blurEffect.Size = 24
+    blurEffect.Parent = Lighting
+    local backgroundFrame = Instance.new("Frame")
+    backgroundFrame.Size = UDim2.new(1, 0, 1, 0)
+    backgroundFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    backgroundFrame.BackgroundTransparency = 0.3
+    backgroundFrame.BorderSizePixel = 0
+    backgroundFrame.Parent = screenGui
+    local statsFrame = Instance.new("Frame")
+    statsFrame.Size = UDim2.new(0, 300, 0, 60)
+    statsFrame.Position = UDim2.new(0.5, -150, 0, 50)
+    statsFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    statsFrame.BorderSizePixel = 0
+    statsFrame.Parent = screenGui
+    local statsCorner = Instance.new("UICorner")
+    statsCorner.CornerRadius = UDim.new(0, 10)
+    statsCorner.Parent = statsFrame
+    local statsLabel = Instance.new("TextLabel")
+    statsLabel.Size = UDim2.new(1, 0, 1, 0)
+    statsLabel.BackgroundTransparency = 1
+    statsLabel.Text = "Active Users: " .. currentUsers .. " | Script Usage: High"
+    statsLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    statsLabel.TextSize = 14
+    statsLabel.Font = Enum.Font.GothamBold
+    statsLabel.Parent = statsFrame
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 450, 0, 250)
+    mainFrame.Position = UDim2.new(0.5, -225, 0.5, -125)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 15)
+    corner.Parent = mainFrame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Thickness = 2
+    stroke.Parent = mainFrame
+    
+    local headerFrame = Instance.new("Frame")
+    headerFrame.Size = UDim2.new(1, 0, 0, 60)
+    headerFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    headerFrame.BorderSizePixel = 0
+    headerFrame.Parent = mainFrame
+    
+    local headerCorner = Instance.new("UICorner")
+    headerCorner.CornerRadius = UDim.new(0, 15)
+    headerCorner.Parent = headerFrame
+    
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(0.6, 0, 0, 35)
+    title.Position = UDim2.new(0, 20, 0, 5)
+    title.BackgroundTransparency = 1
+    title.Text = "Silent Hub - Break Bones"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.TextSize = 18
+    title.Font = Enum.Font.GothamBold
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = headerFrame
+    
+    local subtitle = Instance.new("TextLabel")
+    subtitle.Size = UDim2.new(0.6, 0, 0, 20)
+    subtitle.Position = UDim2.new(0, 20, 0, 35)
+    subtitle.BackgroundTransparency = 1
+    subtitle.Text = "Bone Breaking Script"
+    subtitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    subtitle.TextSize = 12
+    subtitle.Font = Enum.Font.Gotham
+    subtitle.TextXAlignment = Enum.TextXAlignment.Left
+    subtitle.Parent = headerFrame
+    
+    local keySystemLabel = Instance.new("TextLabel")
+    keySystemLabel.Size = UDim2.new(0.35, 0, 0, 25)
+    keySystemLabel.Position = UDim2.new(0.4, 0, 0, 17)
+    keySystemLabel.BackgroundTransparency = 1
+    keySystemLabel.Text = "< KEY SYSTEM >"
+    keySystemLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    keySystemLabel.TextSize = 14
+    keySystemLabel.Font = Enum.Font.Gotham
+    keySystemLabel.Parent = headerFrame
+    
+    local iconImage = Instance.new("ImageLabel")
+    iconImage.Size = UDim2.new(0, 40, 0, 40)
+    iconImage.Position = UDim2.new(1, -60, 0, 10)
+    iconImage.BackgroundTransparency = 1
+    iconImage.Image = "rbxassetid://18793032501"
+    iconImage.Parent = headerFrame
+    
+    local iconCorner = Instance.new("UICorner")
+    iconCorner.CornerRadius = UDim.new(0, 8)
+    iconCorner.Parent = iconImage
+    
+    local contentFrame = Instance.new("Frame")
+    contentFrame.Size = UDim2.new(1, -40, 1, -80)
+    contentFrame.Position = UDim2.new(0, 20, 0, 70)
+    contentFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    contentFrame.BorderSizePixel = 0
+    contentFrame.Parent = mainFrame
+    
+    local contentCorner = Instance.new("UICorner")
+    contentCorner.CornerRadius = UDim.new(0, 10)
+    contentCorner.Parent = contentFrame
+    
+    local contentStroke = Instance.new("UIStroke")
+    contentStroke.Color = Color3.fromRGB(255, 255, 255)
+    contentStroke.Thickness = 1
+    contentStroke.Parent = contentFrame
+    
+    local inputLabel = Instance.new("TextLabel")
+    inputLabel.Size = UDim2.new(1, 0, 0, 25)
+    inputLabel.Position = UDim2.new(0, 10, 0, 10)
+    inputLabel.BackgroundTransparency = 1
+    inputLabel.Text = "KEY SYSTEM INPUT"
+    inputLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    inputLabel.TextSize = 16
+    inputLabel.Font = Enum.Font.GothamBold
+    inputLabel.TextXAlignment = Enum.TextXAlignment.Left
+    inputLabel.Parent = contentFrame
+    
+    local keyInput = Instance.new("TextBox")
+    keyInput.Size = UDim2.new(1, -20, 0, 30)
+    keyInput.Position = UDim2.new(0, 10, 0, 45)
+    keyInput.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    keyInput.Text = ""
+    keyInput.PlaceholderText = "Enter key here..."
+    keyInput.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
+    keyInput.TextSize = 12
+    keyInput.Font = Enum.Font.Gotham
+    keyInput.TextColor3 = Color3.fromRGB(0, 0, 0)
+    keyInput.Parent = contentFrame
+    
+    local keyCorner = Instance.new("UICorner")
+    keyCorner.CornerRadius = UDim.new(0, 5)
+    keyCorner.Parent = keyInput
+    
+    local getKeyButton = Instance.new("TextButton")
+    getKeyButton.Size = UDim2.new(0, 170, 0, 35)
+    getKeyButton.Position = UDim2.new(0, 10, 0, 90)
+    getKeyButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    getKeyButton.Text = "GET KEY"
+    getKeyButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+    getKeyButton.TextSize = 12
+    getKeyButton.Font = Enum.Font.GothamBold
+    getKeyButton.Parent = contentFrame
+    
+    local getKeyCorner = Instance.new("UICorner")
+    getKeyCorner.CornerRadius = UDim.new(0, 6)
+    getKeyCorner.Parent = getKeyButton
+    
+    local submitButton = Instance.new("TextButton")
+    submitButton.Size = UDim2.new(0, 170, 0, 35)
+    submitButton.Position = UDim2.new(0, 220, 0, 90)
+    submitButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    submitButton.Text = "SUBMIT KEY"
+    submitButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+    submitButton.TextSize = 12
+    submitButton.Font = Enum.Font.GothamBold
+    submitButton.Parent = contentFrame
+    
+    local submitCorner = Instance.new("UICorner")
+    submitCorner.CornerRadius = UDim.new(0, 6)
+    submitCorner.Parent = submitButton
+    
+    local madeByLabel = Instance.new("TextLabel")
+    madeByLabel.Size = UDim2.new(1, 0, 0, 20)
+    madeByLabel.Position = UDim2.new(0, 0, 1, -30)
+    madeByLabel.BackgroundTransparency = 1
+    madeByLabel.Text = "By Xyno and Drax"
+    madeByLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
+    madeByLabel.TextSize = 14
+    madeByLabel.Font = Enum.Font.Gotham
+    madeByLabel.Parent = mainFrame
+
+    submitButton.MouseButton1Click:Connect(function()
+        keyAttempts = keyAttempts + 1
+        if keyAttempts > maxAttempts then
+            bannedUsers[player.UserId] = true
+            player:Kick("Too many invalid key attempts. You are banned from using this script.")
+            return
+        end
+        if keyInput.Text:lower() == REQUIRED_KEY:lower() then
+            keyAttempts = 0
+            saveKey()
+            playSuccessSound()
+            screenGui:Destroy()
+            blurEffect:Destroy()
+            createMainHub()
+            StarterGui:SetCore("SendNotification", {
+                Title = "Silent Hub";
+                Text = "Script loaded successfully! Break those bones!";
+                Duration = 3;
+                Icon = "rbxassetid://18793032501";
+            })
+        else
+            inputLabel.Text = "INVALID KEY! Attempts: " .. keyAttempts .. "/" .. maxAttempts
+            inputLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+            wait(2)
+            inputLabel.Text = "KEY SYSTEM INPUT"
+            inputLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+        end
+    end)
+
+    getKeyButton.MouseButton1Click:Connect(function()
+        if setclipboard then
+            setclipboard("https://discord.gg/TaCfFcSydN")
+            inputLabel.Text = "Discord link copied!"
+            inputLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        else
+            inputLabel.Text = "Visit: https://discord.gg/TaCfFcSydN"
+            inputLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+        end
+        wait(3)
+        inputLabel.Text = "KEY SYSTEM INPUT"
+        inputLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    end)
+
+    keyInput.FocusLost:Connect(function(enterPressed)
+        if enterPressed then
+            submitButton.MouseButton1Click:Fire()
+        end
+    end)
+end
+
+if bannedUsers[player.UserId] then
+    player:Kick("You are banned from using this script due to key system abuse.")
+    return
+end
+
+if isKeySaved() then
+    createMainHub()
+else
+    createKeySystem()
+end
